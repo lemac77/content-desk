@@ -16,6 +16,7 @@ create table if not exists public.items (
   url text,
   done boolean not null default false,
   picked boolean not null default false,
+  seen boolean not null default false,
   subtitle text,
   body text,
   created_at timestamptz not null default now()
@@ -23,6 +24,7 @@ create table if not exists public.items (
 
 -- per chi ha gia creato la tabella
 alter table public.items add column if not exists picked boolean not null default false;
+alter table public.items add column if not exists seen boolean not null default false;
 alter table public.items add column if not exists subtitle text;
 alter table public.items add column if not exists body text;
 alter table public.items drop constraint if exists items_kind_check;

@@ -216,3 +216,10 @@ dialog #clientName:focus{border-color:var(--y)}
   .struct p{font-size:15px;line-height:1.5}
 }
 .item.is-script{row-gap:0}
+
+.modebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.modebar .modesw{margin-bottom:0;flex:1 1 260px}
+.fchip{padding:12px 16px;border-radius:999px;font-weight:700;font-size:13.5px;border:1.5px solid rgba(223,255,0,.4);color:var(--y);white-space:nowrap;transition:.2s var(--spring)}
+.fchip.on,.fchip:active{background:var(--y);color:#000}
+.seen-chip{align-self:flex-start;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--y);background:rgba(223,255,0,.12);padding:4px 10px;border-radius:999px;margin-top:2px}
+.is-script .seen-chip{grid-column:2/-1;justify-self:start;margin-top:8px}

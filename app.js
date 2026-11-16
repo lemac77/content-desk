@@ -8,7 +8,7 @@ const sb = remote ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_
 
 let user = null;
 let state = { clients: [] };           // { id, name, t, reels:[{id,title,url,done,t}], topics:[{id,title,done,t}] }
-let ui = { active: null, tab: 'reels', mode: 'edit' };
+let ui = { active: null, tab: 'reels', mode: 'edit', todo: false };
 const openStruct = new Set();
 const draft = { reelUrl: '', reelTitle: '', topic: '' };
 
@@ -62,7 +62,10 @@ function platform(url) {
   return ['link', 'Link'];
 }
 const normUrl = u => { u = u.trim(); return /^https?:\/\//i.test(u) ? u : 'https://' + u; };
-const sortItems = a => [...a].sort((x, y) => (x.done - y.done) || ((!!y.picked) - (!!x.picked)) || (y.t - x.t));
+const flag = () => ui.mode === 'client' ? 'seen' : 'done';
+const isOn = x => !!x[flag()];
+const visible = l => ui.mode === 'client' ? l.filter(x => x.picked) : (ui.todo ? l.filter(x => x.picked && !x.done) : l);
+const sortItems = a => [...a].sort((x, y) => (isOn(x) - isOn(y)) || ((!!y.picked) - (!!x.picked)) || (y.t - x.t));
 
 /* ---------- persistence ---------- */
 const cacheKey = () => 'cd2:' + (user ? user.id : 'local');
@@ -95,7 +98,7 @@ async function load() {
     }) };
     i.data.forEach(r => {
       const o = map.get(r.client_id); if (!o) return;
-      const it = { id: r.id, title: r.title, done: r.done, picked: !!r.picked, t: Date.parse(r.created_at) };
+      const it = { id: r.id, title: r.title, done: r.done, seen: !!r.seen, picked: !!r.picked, t: Date.parse(r.created_at) };
       if (r.kind === 'reel') { it.url = r.url; o.reels.push(it); }
       else if (r.kind === 'script') { it.subtitle = r.subtitle || ''; it.body = r.body || ''; o.scripts.push(it); }
       else o.topics.push(it);
@@ -181,8 +184,14 @@ function importNotes(text) {
   toast(items.length + (items.length === 1 ? ' reel aggiunto' : ' reel aggiunti'));
 }
 
+function resetSeen(c) {
+  mut(() => { [...c.reels, ...c.topics, ...c.scripts].forEach(x => { x.seen = false; }); },
+      () => sb.from('items').update({ seen: false }).eq('client_id', c.id));
+  toast('Spunte della call azzerate');
+}
 function toggle(it) {
-  mut(() => { it.done = !it.done; }, () => sb.from('items').update({ done: it.done }).eq('id', it.id));
+  const f = flag();
+  mut(() => { it[f] = !it[f]; }, () => sb.from('items').update({ [f]: it[f] }).eq('id', it.id));
 }
 function parseScripts(text) {
   const lines = text.replace(/\r/g, '').split('\n');
@@ -215,7 +224,7 @@ function parseScripts(text) {
 }
 const scriptRow = (c, it) => ({
   id: it.id, client_id: c.id, kind: 'script', title: it.title, subtitle: it.subtitle || null, body: it.body || null,
-  done: !!it.done, picked: !!it.picked, created_at: new Date(it.t).toISOString()
+  done: !!it.done, seen: !!it.seen, picked: !!it.picked, created_at: new Date(it.t).toISOString()
 });
 function importScripts(text) {
   const c = cur(); if (!c) return toast('Crea prima un cliente');
@@ -302,22 +311,28 @@ function body() {
     h('button', { class: 'btn', onclick: openClientDialog }, 'Aggiungi cliente'));
 
   const client = ui.mode === 'client';
-  const vis = a => client ? a.filter(x => x.picked) : a;
-  const left = a => a.filter(x => !x.done).length;
+  const vis = visible;
+  const left = a => a.filter(x => !isOn(x)).length;
   const all = [c.reels, c.topics, c.scripts];
   const picked = all.reduce((n, l) => n + l.filter(x => x.picked).length, 0);
   const todo = all.reduce((n, l) => n + left(vis(l)), 0);
+  const tomount = all.reduce((n, l) => n + l.filter(x => x.picked && !x.done).length, 0);
   const wrap = h('div', { class: client ? 'mode-client' : 'mode-edit' });
   wrap.append(
     h('div', { class: 'hero' },
       h('div', {}, h('h1', {}, c.name),
         h('div', { class: 'sub' }, client
-          ? [h('b', {}, todo), ' da fare con il cliente']
-          : [h('b', {}, todo), ' da fare · ', h('b', {}, picked), ' scelti'])),
+          ? [h('b', {}, todo), ' da vedere con il cliente']
+          : [h('b', {}, ui.todo ? todo : tomount), ' da montare · ', h('b', {}, picked), ' scelti'])),
       client ? null : h('button', { class: 'link-danger', onclick: () => delClient(c) }, 'Elimina cliente')),
-    h('div', { class: 'modesw' },
-      h('button', { class: client ? '' : 'on', onclick: () => setMode('edit') }, 'Modifica'),
-      h('button', { class: client ? 'on' : '', onclick: () => setMode('client') }, 'Cliente' + (picked ? ' (' + picked + ')' : ''))),
+    h('div', { class: 'modebar' },
+      h('div', { class: 'modesw' },
+        h('button', { class: client ? '' : 'on', onclick: () => setMode('edit') }, 'Modifica'),
+        h('button', { class: client ? 'on' : '', onclick: () => setMode('client') }, 'Cliente' + (picked ? ' (' + picked + ')' : ''))),
+      client
+        ? h('button', { class: 'fchip', onclick: () => resetSeen(c) }, 'Azzera spunte call')
+        : h('button', { class: 'fchip' + (ui.todo ? ' on' : ''), onclick: () => { ui.todo = !ui.todo; persist(); render(); } },
+            ui.todo ? 'Mostra tutto' : 'Solo da montare (' + tomount + ')')),
     h('div', { class: 'seg' },
       h('button', { class: ui.tab === 'reels' ? 'on' : '', onclick: () => setTab('reels') }, 'Reel ' + left(vis(c.reels))),
       h('button', { class: ui.tab === 'topics' ? 'on' : '', onclick: () => setTab('topics') }, 'Contenuti ' + left(vis(c.topics))),
@@ -331,11 +346,11 @@ const setMode = m => { ui.mode = m; persist(); render(); window.scrollTo({ top: 
 
 function cardHead(title, list) {
   return h('div', { class: 'card-h' }, h('h2', {}, title),
-    h('span', { class: 'count' }, list.filter(x => !x.done).length + ' / ' + list.length));
+    h('span', { class: 'count' }, list.filter(x => !isOn(x)).length + ' / ' + list.length));
 }
 
 function scriptsCard(c, client) {
-  const shown = client ? c.scripts.filter(x => x.picked) : c.scripts;
+  const shown = visible(c.scripts);
   const bar = h('div', { class: 'composer' },
     h('button', { type: 'button', class: 'btn', onclick: () => openNotes('script') }, 'Incolla scalette'),
     h('button', { type: 'button', class: 'btn ghost', onclick: () => openEdit(null, 'script') }, 'Nuova scaletta a mano'));
@@ -378,7 +393,7 @@ function reelsCard(c, client) {
   } }, url, h('div', { class: 'row2' }, ttl, h('button', { class: 'btn' }, 'Aggiungi')),
     h('button', { type: 'button', class: 'btn ghost', onclick: () => openNotes('reel') }, 'Incolla note (pi\u00f9 reel insieme)'));
 
-  const shown = client ? c.reels.filter(x => x.picked) : c.reels;
+  const shown = visible(c.reels);
   const list = h('div', { class: 'list' });
   if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessun reel scelto. Passa a Modifica e premi la stella.' : 'Incolla il primo link qui sopra'));
   sortItems(shown).forEach(it => {
@@ -405,7 +420,7 @@ function topicsCard(c, client) {
   } }, h('div', { class: 'row2' }, inp, h('button', { class: 'btn' }, 'Aggiungi')),
     h('button', { type: 'button', class: 'btn ghost', onclick: () => openNotes('topic') }, 'Incolla note (pi\u00f9 topic insieme)'));
 
-  const shown = client ? c.topics.filter(x => x.picked) : c.topics;
+  const shown = visible(c.topics);
   const list = h('div', { class: 'list' });
   if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessun contenuto scelto. Passa a Modifica e premi la stella.' : 'Scrivi il primo topic qui sopra'));
   sortItems(shown).forEach(it => list.append(row(it, c.topics, client, 'topic', h('span', { class: 'ttl topic-t' }, it.title))));
@@ -413,9 +428,9 @@ function topicsCard(c, client) {
 }
 
 function row(it, list, client, kind, ...content) {
-  return h('div', { class: 'item' + (it.done ? ' done' : '') + (it.picked ? ' picked' : '') + (kind === 'script' ? ' is-script' : '') },
-    h('button', { class: 'chk', 'aria-label': 'Segna come fatto', onclick: () => toggle(it) }, icon('check')),
-    h('div', { class: 'body' }, ...content),
+  return h('div', { class: 'item' + (isOn(it) ? ' done' : '') + (it.picked ? ' picked' : '') + (kind === 'script' ? ' is-script' : '') },
+    h('button', { class: 'chk', 'aria-label': client ? 'Visto con il cliente' : 'Segna come montato', onclick: () => toggle(it) }, icon('check')),
+    h('div', { class: 'body' }, ...content, !client && it.seen && !it.done ? h('span', { class: 'seen-chip' }, 'Approvato col cliente') : null),
     client ? null : h('div', { class: 'acts' },
       h('button', { class: 'ib star' + (it.picked ? ' on' : ''), 'aria-label': 'Scegli per il cliente', onclick: () => togglePick(it) }, icon('star')),
       h('button', { class: 'ib', 'aria-label': 'Modifica', onclick: () => openEdit(it, kind) }, icon('pen')),
@@ -544,8 +559,8 @@ $('#file').addEventListener('change', async e => {
       if (!add.length) return;
       const cr = add.map(c => ({ id: c.id, name: c.name, created_at: new Date(c.t || Date.now()).toISOString() }));
       const ir = add.flatMap(c => [
-        ...c.reels.map(r => ({ id: r.id, client_id: c.id, kind: 'reel', title: r.title, url: r.url, done: !!r.done, created_at: new Date(r.t || Date.now()).toISOString() })),
-        ...c.topics.map(r => ({ id: r.id, client_id: c.id, kind: 'topic', title: r.title, done: !!r.done, created_at: new Date(r.t || Date.now()).toISOString() })),
+        ...c.reels.map(r => ({ id: r.id, client_id: c.id, kind: 'reel', title: r.title, url: r.url, done: !!r.done, seen: !!r.seen, picked: !!r.picked, created_at: new Date(r.t || Date.now()).toISOString() })),
+        ...c.topics.map(r => ({ id: r.id, client_id: c.id, kind: 'topic', title: r.title, done: !!r.done, seen: !!r.seen, picked: !!r.picked, created_at: new Date(r.t || Date.now()).toISOString() })),
         ...(c.scripts || []).map(r => scriptRow(c, Object.assign({ t: Date.now() }, r)))
       ]);
       const a = await sb.from('clients').upsert(cr); if (a.error) return a;
