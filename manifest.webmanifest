@@ -5,7 +5,9 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
+  "id": "content-desk",
+  "categories": ["productivity", "business"],
   "background_color": "#000000",
   "theme_color": "#000000",
   "icons": [

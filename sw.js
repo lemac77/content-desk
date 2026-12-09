@@ -1,7 +1,7 @@
-const VERSION = 'cd-v8';
+const VERSION = 'cd-v9';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'config.js',
-  'manifest.webmanifest', 'fonts/NulshockRg-Bold.woff2', 'favicon.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'
+  'manifest.webmanifest', 'vendor/supabase.min.js', 'fonts/NulshockRg-Bold.woff2', 'favicon.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'
 ];
 const CDN = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 

@@ -3,7 +3,8 @@
 
 /* ---------- setup ---------- */
 const CFG = window.APP_CONFIG || {};
-const remote = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+const wantRemote = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
+const remote = wantRemote && !!window.supabase;
 const sb = remote ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
 
 let user = null;
@@ -83,8 +84,24 @@ function migrateV1() {
 }
 
 /* ---------- remote ---------- */
+let syncInfo = { state: remote ? 'wait' : (wantRemote ? 'broken' : 'local'), t: 0 };
+let pending = 0, reloadAfter = false, loading = false;
+function syncLabel() {
+  const s = syncInfo;
+  if (s.state === 'ok') return '\u25cf Sincronizzato ' + new Date(s.t).toTimeString().slice(0, 5);
+  if (s.state === 'wait') return 'Sincronizzo...';
+  if (s.state === 'err') return 'Errore sync: tocca';
+  if (s.state === 'broken') return 'Sync non attivo';
+  return 'Solo su questo dispositivo';
+}
+function setSync(state) {
+  syncInfo = { state, t: Date.now() };
+  const el = $('.sync'); if (el) { el.className = 'sync ' + state; el.textContent = syncLabel(); }
+}
 async function load() {
   if (!remote || !user) return;
+  if (pending > 0 || loading) { reloadAfter = true; return; }
+  loading = true; setSync('wait');
   try {
     const [c, i] = await Promise.all([
       sb.from('clients').select('*').order('created_at'),
@@ -103,8 +120,9 @@ async function load() {
       else if (r.kind === 'script') { it.subtitle = r.subtitle || ''; it.body = r.body || ''; o.scripts.push(it); }
       else o.topics.push(it);
     });
-    persist(); render();
-  } catch (e) { toast('Offline: uso i dati salvati'); }
+    persist(); render(); setSync('ok');
+  } catch (e) { setSync('err'); }
+  finally { loading = false; if (reloadAfter && pending === 0) { reloadAfter = false; load(); } }
 }
 
 let rt, rtTimer;
@@ -121,8 +139,10 @@ function unsubscribe() { if (rt) { sb.removeChannel(rt); rt = null; } }
 function mut(local, rem) {
   local(); persist(); render();
   if (remote && rem) {
-    Promise.resolve(rem()).then(r => { if (r && r.error) throw r.error; })
-      .catch(e => toast('Sync non riuscita: ' + (e.message || e)));
+    pending++; setSync('wait');
+    Promise.resolve(rem()).then(r => { if (r && r.error) throw r.error; setSync('ok'); })
+      .catch(e => { setSync('err'); toast('Sync non riuscita: ' + (e.message || e)); })
+      .finally(() => { pending--; if (pending === 0 && reloadAfter) { reloadAfter = false; load(); } });
   }
 }
 
@@ -276,6 +296,18 @@ function delItem(list, it) {
   mut(() => { list.splice(list.indexOf(it), 1); }, () => sb.from('items').delete().eq('id', it.id));
 }
 
+/* ---------- installazione come app (PC) ---------- */
+let deferredInstall = null;
+const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; render(); });
+window.addEventListener('appinstalled', () => { deferredInstall = null; render(); toast('App installata'); });
+async function doInstall() {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  try { await deferredInstall.userChoice; } catch {}
+  deferredInstall = null; render();
+}
+
 /* ---------- views ---------- */
 function render() {
   const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
@@ -290,7 +322,10 @@ function render() {
 
 const topbar = () => h('div', { class: 'topbar' },
   h('div', { class: 'brand' }, h('i', {}, icon('check')), 'Content Desk'),
-  h('button', { class: 'round', 'aria-label': 'Impostazioni', onclick: openMenu }, icon('gear'))
+  h('div', { class: 'tb-right' },
+    deferredInstall && !standalone() ? h('button', { class: 'sync install', onclick: doInstall }, 'Installa app') : null,
+    h('button', { class: 'sync ' + syncInfo.state, onclick: () => { remote && user ? load() : openMenu(); } }, syncLabel()),
+    h('button', { class: 'round', 'aria-label': 'Impostazioni', onclick: openMenu }, icon('gear')))
 );
 
 function pills() {
@@ -537,8 +572,9 @@ function openMenu() {
       h('button', { class: 'btn ghost block', onclick: exportData }, 'Esporta backup'),
       h('button', { class: 'btn ghost block', onclick: () => $('#file').click() }, 'Importa backup'),
       remote && user ? h('button', { class: 'btn danger-soft block', onclick: async () => { dlgMenu.close(); await sb.auth.signOut(); } }, 'Esci') : null,
+      deferredInstall && !standalone() ? h('button', { class: 'btn block', onclick: () => { dlgMenu.close(); doInstall(); } }, 'Installa come app sul PC') : null,
       h('button', { class: 'btn ghost block', onclick: () => dlgMenu.close() }, 'Chiudi')),
-    h('div', { class: 'tip' }, 'iPhone: apri il sito in Safari, tocca Condividi e poi "Aggiungi a Home" per averla come app.'));
+    h('div', { class: 'tip' }, 'iPhone: Safari, Condividi, "Aggiungi a Home". PC con Chrome o Edge: icona di installazione nella barra dell\'indirizzo, oppure il bottone "Installa app" qui sopra. Safari su Mac: menu File, "Aggiungi al Dock".'));
   dlgMenu.showModal();
 }
 
@@ -592,6 +628,9 @@ async function boot() {
   });
   await onUser();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+  window.addEventListener('focus', load);
+  window.addEventListener('online', load);
+  setInterval(() => { if (!document.hidden) load(); }, 30000);
 }
 
 boot();
