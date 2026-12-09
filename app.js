@@ -367,7 +367,7 @@ function body() {
       client
         ? h('button', { class: 'fchip', onclick: () => resetSeen(c) }, 'Azzera spunte call')
         : h('button', { class: 'fchip' + (ui.todo ? ' on' : ''), onclick: () => { ui.todo = !ui.todo; persist(); render(); } },
-            ui.todo ? 'Mostra tutto' : 'Solo da montare (' + tomount + ')')),
+            ui.todo ? 'Filtro attivo \u2715 Mostra tutto' : 'Solo da montare (' + tomount + ')')),
     h('div', { class: 'seg' },
       h('button', { class: ui.tab === 'reels' ? 'on' : '', onclick: () => setTab('reels') }, 'Reel ' + left(vis(c.reels))),
       h('button', { class: ui.tab === 'topics' ? 'on' : '', onclick: () => setTab('topics') }, 'Contenuti ' + left(vis(c.topics))),
@@ -376,6 +376,7 @@ function body() {
   );
   return wrap;
 }
+const FILT_MSG = 'Filtro attivo: vedi solo gli elementi scelti con la stella e non ancora montati. Tocca "Mostra tutto" per vederli tutti.';
 const setTab = t => { ui.tab = t; persist(); render(); };
 const setMode = m => { ui.mode = m; persist(); render(); window.scrollTo({ top: 0 }); };
 
@@ -390,7 +391,7 @@ function scriptsCard(c, client) {
     h('button', { type: 'button', class: 'btn', onclick: () => openNotes('script') }, 'Incolla scalette'),
     h('button', { type: 'button', class: 'btn ghost', onclick: () => openEdit(null, 'script') }, 'Nuova scaletta a mano'));
   const list = h('div', { class: 'list' });
-  if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessuna scaletta scelta. Passa a Modifica e premi la stella.' : 'Incolla il piano editoriale qui sopra'));
+  if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessuna scaletta scelta. Passa a Modifica e premi la stella.' : (ui.todo ? FILT_MSG : 'Incolla il piano editoriale qui sopra')));
   sortItems(shown).forEach(it => {
     const open = openStruct.has(it.id);
     const struct = it.body ? structView(it.body) : null;
@@ -430,7 +431,7 @@ function reelsCard(c, client) {
 
   const shown = visible(c.reels);
   const list = h('div', { class: 'list' });
-  if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessun reel scelto. Passa a Modifica e premi la stella.' : 'Incolla il primo link qui sopra'));
+  if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessun reel scelto. Passa a Modifica e premi la stella.' : (ui.todo ? FILT_MSG : 'Incolla il primo link qui sopra')));
   sortItems(shown).forEach(it => {
     const [k, name] = platform(it.url);
     list.append(row(it, c.reels, client, 'reel',
@@ -457,7 +458,7 @@ function topicsCard(c, client) {
 
   const shown = visible(c.topics);
   const list = h('div', { class: 'list' });
-  if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessun contenuto scelto. Passa a Modifica e premi la stella.' : 'Scrivi il primo topic qui sopra'));
+  if (!shown.length) list.append(h('div', { class: 'empty' }, client ? 'Nessun contenuto scelto. Passa a Modifica e premi la stella.' : (ui.todo ? FILT_MSG : 'Scrivi il primo topic qui sopra')));
   sortItems(shown).forEach(it => list.append(row(it, c.topics, client, 'topic', h('span', { class: 'ttl topic-t' }, it.title))));
   return h('section', { class: 'card topics' }, cardHead(client ? 'Contenuti scelti' : 'Altri contenuti', shown), client ? null : form, list);
 }
